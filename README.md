@@ -1,7 +1,5 @@
 <div align="center">
 
-<img src="public/favicon.svg" width="72" alt="Image Toolkit logo" />
-
 # Image Toolkit
 
 **Free online image tools that run entirely in your browser.**
