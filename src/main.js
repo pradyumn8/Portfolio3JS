@@ -1,12 +1,13 @@
 import './style.css';
 import { Scene3D } from './scene.js';
 import { initAnimations } from './animations.js';
+import { createMacbook } from './macbook.js';
 
 /**
  * Main Application Entry Point
  *
  * 1. Shows loading screen with animated progress
- * 2. Initializes Three.js 3D scene (including laptop model loading)
+ * 2. Initializes Three.js 3D scene + CSS MacBook hero centerpiece
  * 3. Sets up GSAP scroll-driven animations
  * 4. Hides loader and reveals the experience
  */
@@ -24,20 +25,15 @@ async function init() {
         if (loaderBar) loaderBar.style.width = `${progress}%`;
     }, 200);
 
-    // Initialize 3D scene (starts loading laptop model in background)
+    // Initialize 3D scene (particles, geometry, lights)
     const scene3d = new Scene3D(canvas);
 
-    // Wait for the laptop model to load (or timeout after 5s)
-    await new Promise((resolve) => {
-        let elapsed = 0;
-        const check = setInterval(() => {
-            elapsed += 100;
-            if (scene3d.getLoadingProgress() >= 1 || elapsed > 5000) {
-                clearInterval(check);
-                resolve();
-            }
-        }, 100);
-    });
+    // Mount the CSS 3D MacBook into the hero
+    const macbookMount = document.getElementById('hero-macbook');
+    if (macbookMount) macbookMount.appendChild(createMacbook());
+
+    // Brief beat so the scene/fonts settle before revealing
+    await new Promise(resolve => setTimeout(resolve, 600));
 
     // Complete loading
     clearInterval(progressInterval);

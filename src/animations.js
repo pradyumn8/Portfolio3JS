@@ -7,7 +7,8 @@ gsap.registerPlugin(ScrollTrigger);
 /**
  * Portfolio GSAP animations:
  * - Hero intro sequence with typewriter
- * - Laptop model scroll animation (fade + rotate as user leaves hero)
+ * - CSS MacBook intro (lid opens), idle float, mouse tilt and scroll
+ *   sequence (swing to centre, lid closes, lifts away as hero ends)
  * - Scroll-driven camera movement through 3D space
  * - Section reveals (about, skills, projects, timeline, contact)
  * - Navigation highlighting
@@ -135,119 +136,73 @@ export function initAnimations(scene3d) {
         }, '-=0.3');
 
     // =============================
-    // LAPTOP MODEL ANIMATIONS
+    // CSS MACBOOK INTRO + SCROLL
     // =============================
-    function setupLaptopAnimations() {
-        const laptopGroup = scene3d.getLaptopGroup();
-        if (!laptopGroup) {
-            setTimeout(setupLaptopAnimations, 200);
-            return;
-        }
+    // Each layer has exactly one owner so tweens never fight (see macbook.js):
+    //   wrap (fixed anchor) + inner + lid → intro, then scroll
+    //   float → idle bob, tilt → mouse parallax
+    const mbWrap = document.getElementById('hero-macbook');
+    const mb = mbWrap && mbWrap.querySelector('.mb');
+    if (mb) {
+        const float = mb.querySelector('.mb__float');
+        const tilt = mb.querySelector('.mb__tilt');
+        const inner = mb.querySelector('.mb__inner');
+        const lid = mb.querySelector('.mb__lid');
+        const shadow = mb.querySelector('.mb__shadow');
+        const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-        const lidPart = scene3d.getLidPart();
-        const lidOriginalRotation = scene3d.getLidOriginalRotation();
-        let slideInDone = false;
-        let openDone = !lidPart; // If no lid found, consider open done
+        // Start closed and turned away; the intro opens it.
+        gsap.set(mbWrap, { autoAlpha: 0, y: 40 });
+        gsap.set(inner, { rotationX: -14, rotationY: -60 });
+        gsap.set(lid, { rotationX: -90 });
 
-        function checkAllDone() {
-            if (slideInDone && openDone) {
-                scene3d.autoRotateEnabled = true;
-            }
-        }
+        gsap.timeline({ delay: 0.5, onComplete: initMacbookScroll })
+            .to(mbWrap, { autoAlpha: 1, y: 0, duration: 1, ease: 'power3.out' })
+            .to(inner, { rotationY: -26, duration: 1.8, ease: 'power3.out' }, 0)
+            .to(lid, {
+                rotationX: 14,
+                duration: 1.4,
+                ease: 'power3.inOut',
+                onStart: () => mb.classList.add('is-on'),
+            }, 0.35);
 
-        // --- INTRO: Slide from LEFT to CENTER ---
-        gsap.to(laptopGroup.position, {
-            x: 0,
-            y: -1,
-            duration: 2,
-            ease: 'power3.out',
-            delay: 0.5,
-            onComplete: () => {
-                slideInDone = true;
-                checkAllDone();
-            }
-        });
-        gsap.to(laptopGroup.rotation, {
-            y: -0.15,
-            x: 0.2,
-            z: 0,
-            duration: 2,
-            ease: 'power3.out',
-            delay: 0.5,
-        });
+        if (!reduceMotion) {
+            // Idle bob — shadow tightens as the laptop rises
+            gsap.to(float, { y: -12, duration: 3, ease: 'sine.inOut', yoyo: true, repeat: -1 });
+            gsap.to(shadow, { scale: 0.88, opacity: 0.7, duration: 3, ease: 'sine.inOut', yoyo: true, repeat: -1 });
 
-        // --- OPEN LID ANIMATION (rotate lid part back to original) ---
-        if (lidPart && lidOriginalRotation !== null) {
-            gsap.to(lidPart.rotation, {
-                x: lidOriginalRotation,
-                duration: 1.8,
-                ease: 'power2.out',
-                delay: 1.0, // Start opening after slide-in begins
-                onComplete: () => {
-                    openDone = true;
-                    checkAllDone();
-                }
-            });
-        } else if (!lidPart) {
-            // Fallback: tilt the whole laptop from more closed to open position
-            // (start more tilted forward, animate to normal)
-            laptopGroup.rotation.x = 0.8; // More tilted = looks more closed
-            gsap.to(laptopGroup.rotation, {
-                x: 0.2,
-                duration: 2,
-                ease: 'power2.out',
-                delay: 0.8,
-                onComplete: () => {
-                    openDone = true;
-                    checkAllDone();
-                }
+            // Mouse parallax tilt
+            const tiltX = gsap.quickTo(tilt, 'rotationX', { duration: 0.9, ease: 'power3.out' });
+            const tiltY = gsap.quickTo(tilt, 'rotationY', { duration: 0.9, ease: 'power3.out' });
+            window.addEventListener('mousemove', (e) => {
+                tiltY((e.clientX / window.innerWidth - 0.5) * 14);
+                tiltX(-(e.clientY / window.innerHeight - 0.5) * 8);
             });
         }
 
-        // --- SCROLL: Disable auto-rotate and take manual control ---
-        ScrollTrigger.create({
-            trigger: '#hero',
-            start: 'top top',
-            end: 'bottom top',
-            scrub: 1.2,
-            onEnterBack: () => {
-                // Re-enable auto-rotate when scrolling back to hero
-                scene3d.autoRotateEnabled = true;
-            },
-            onUpdate: (self) => {
-                const p = self.progress;
-
-                // Disable auto-rotate once scrolling begins
-                if (p > 0.02) {
-                    scene3d.autoRotateEnabled = false;
-                }
-
-                // Move downward (-Y direction) from resting y=-1
-                laptopGroup.position.y = -1 - p * 15;
-                // Slight forward push
-                laptopGroup.position.z = 46 - p * 6;
-
-                // Tilt forward as it drops
-                laptopGroup.rotation.x = 0.2 + p * 0.5;
-                // Spin slightly
-                laptopGroup.rotation.y = -0.15 - p * 0.4;
-
-                // Scale down gently
-                const scale = 1 - p * 0.25;
-                laptopGroup.scale.setScalar(scale);
-
-                // Fade out materials
-                laptopGroup.traverse((child) => {
-                    if (child.isMesh && child.material) {
-                        child.material.transparent = true;
-                        child.material.opacity = 1 - p * 0.9;
-                    }
-                });
-            }
-        });
+        // Scroll through the hero: the laptop swings to face you and drifts to
+        // centre, then the lid closes and it lifts away before #about arrives.
+        // Built after the intro so its start values are the intro's end state.
+        function initMacbookScroll() {
+            gsap.timeline({
+                defaults: { ease: 'none' },
+                scrollTrigger: {
+                    trigger: '#hero',
+                    start: 'top top',
+                    end: 'bottom top',
+                    scrub: 1,
+                    invalidateOnRefresh: true,
+                },
+            })
+                .to(inner, { rotationY: 6, rotationX: -6, duration: 0.4, ease: 'power1.inOut' }, 0)
+                .to(mbWrap, { x: () => -window.innerWidth * 0.2, scale: 1.1, duration: 0.4, ease: 'power1.inOut' }, 0)
+                .to(lid, { rotationX: -90, duration: 0.3, ease: 'power2.in' }, 0.35)
+                .to(inner, { rotationX: -50, rotationY: 20, duration: 0.35, ease: 'power1.inOut' }, 0.4)
+                .to(mbWrap, { y: () => -window.innerHeight * 0.5, scale: 0.5, duration: 0.4, ease: 'power2.in' }, 0.45)
+                .to(mbWrap, { autoAlpha: 0, duration: 0.2 }, 0.65)
+                .set({}, {}, 1); // pad so the sequence finishes before #about is in view
+        }
     }
-
-    setupLaptopAnimations();
 
     // =============================
     // SCROLL-DRIVEN CAMERA

@@ -1,14 +1,14 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 /**
  * Creates and manages the Three.js 3D scene with:
- * - Loaded GLTF laptop model as hero centerpiece
  * - Massive particle system (starfield/nebula)
  * - Floating geometric objects at section positions
  * - Dynamic colored lighting
  * - Fog for depth
  * - Mouse parallax
+ *
+ * The hero centerpiece (a CSS 3D MacBook) lives in the DOM — see src/macbook.js.
  */
 export class Scene3D {
     constructor(canvas) {
@@ -18,17 +18,12 @@ export class Scene3D {
         this.mouse = { x: 0, y: 0 };
         this.clock = new THREE.Clock();
         this.sectionObjects = [];
-        this.laptopModel = null;
-        this.loadingProgress = 0;
-        this.autoRotateEnabled = false;
-        this.autoRotateSpeed = 0.15; // radians per second
-        this.autoRotateBaseY = -0.15; // base Y rotation after intro animation
+        this.loadingProgress = 1;
 
         this.init();
         this.createParticles();
         this.createSectionObjects();
         this.createLights();
-        this.loadLaptopModel();
         this.addEventListeners();
         this.animate();
     }
@@ -50,146 +45,6 @@ export class Scene3D {
         this.renderer.setClearColor(0x030014, 1);
         this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
         this.renderer.toneMappingExposure = 1.2;
-    }
-
-    loadLaptopModel() {
-        const loader = new GLTFLoader();
-
-        loader.load(
-            '/models/laptop.glb',
-            (gltf) => {
-                this.laptopModel = gltf.scene;
-
-                // Auto-size the model
-                const box = new THREE.Box3().setFromObject(this.laptopModel);
-                const size = box.getSize(new THREE.Vector3());
-                const maxDim = Math.max(size.x, size.y, size.z);
-                const scale = 3.5 / maxDim; // Target size ~3.5 units (compact)
-                this.laptopModel.scale.setScalar(scale);
-
-                // Center the model
-                const center = box.getCenter(new THREE.Vector3());
-                this.laptopModel.position.x = -center.x * scale;
-                this.laptopModel.position.y = -center.y * scale;
-                this.laptopModel.position.z = -center.z * scale;
-
-                // Create a group for positioning
-                this.laptopGroup = new THREE.Group();
-                this.laptopGroup.add(this.laptopModel);
-
-                // Start laptop off-screen on the LEFT — GSAP will animate it to center
-                this.laptopGroup.position.set(-12, -1, 46);
-                this.laptopGroup.rotation.set(0.2, -0.4, 0.05);
-
-                // ============================
-                // FIND LID/SCREEN FOR OPEN ANIMATION
-                // ============================
-                // Log model hierarchy to understand structure
-                this.lidPart = null;
-                console.log('📋 Laptop model hierarchy:');
-                this.laptopModel.traverse((child) => {
-                    if (child.name) {
-                        const indent = '  '.repeat(child.ancestors ? child.ancestors.length : 0);
-                        console.log(`  ${child.type}: "${child.name}" pos(${child.position.x.toFixed(2)}, ${child.position.y.toFixed(2)}, ${child.position.z.toFixed(2)})`);
-                    }
-                    // Try to identify the lid/screen part by common naming conventions
-                    const name = (child.name || '').toLowerCase();
-                    if (
-                        name.includes('lid') || name.includes('screen') ||
-                        name.includes('top') || name.includes('display') ||
-                        name.includes('cover') || name.includes('monitor')
-                    ) {
-                        if (!this.lidPart) {
-                            this.lidPart = child;
-                            console.log(`🖥️ Found lid part: "${child.name}"`);
-                        }
-                    }
-                });
-
-                // If we couldn't find by name, try finding by position
-                // The lid is typically the part above the hinge (higher Y in default pose)
-                if (!this.lidPart) {
-                    let highestChild = null;
-                    let highestY = -Infinity;
-                    this.laptopModel.children.forEach((child) => {
-                        if (child.isObject3D && child.children && child.children.length > 0) {
-                            const childBox = new THREE.Box3().setFromObject(child);
-                            const childCenter = childBox.getCenter(new THREE.Vector3());
-                            console.log(`  Child "${child.name}" center Y: ${childCenter.y.toFixed(2)}`);
-                            if (childCenter.y > highestY) {
-                                highestY = childCenter.y;
-                                highestChild = child;
-                            }
-                        }
-                    });
-                    // Only use if we have multiple children (otherwise the model is single-piece)
-                    if (highestChild && this.laptopModel.children.length > 1) {
-                        this.lidPart = highestChild;
-                        console.log(`🖥️ Using highest child as lid: "${highestChild.name}"`);
-                    }
-                }
-
-                // Set initial closed state if lid found
-                if (this.lidPart) {
-                    // Store original rotation for reference
-                    this.lidOriginalRotation = this.lidPart.rotation.x;
-                    // Close the lid: rotate it -90 degrees (or approximately) around X axis
-                    this.lidPart.rotation.x = this.lidOriginalRotation - Math.PI / 2;
-                    console.log(`🔒 Lid closed: rotated from ${this.lidOriginalRotation.toFixed(2)} to ${this.lidPart.rotation.x.toFixed(2)}`);
-                } else {
-                    console.log('⚠️ Could not find lid part — will animate whole laptop tilt instead');
-                    // Fallback: start tilted forward (like closed) and open up
-                    this.lidOriginalRotation = null;
-                }
-
-                // Add subtle emissive glow to all materials
-                this.laptopModel.traverse((child) => {
-                    if (child.isMesh) {
-                        child.castShadow = true;
-                        child.receiveShadow = true;
-                        if (child.material) {
-                            child.material.envMapIntensity = 1.5;
-                            // Screen glow effect
-                            if (child.material.name && child.material.name.toLowerCase().includes('screen')) {
-                                child.material.emissive = new THREE.Color('#00e5ff');
-                                child.material.emissiveIntensity = 0.3;
-                            }
-                        }
-                    }
-                });
-
-                this.scene.add(this.laptopGroup);
-
-                // Add a spotlight pointing at the laptop (centered)
-                const spotLight = new THREE.SpotLight(0x00e5ff, 3, 35, Math.PI / 5, 0.5, 1);
-                spotLight.position.set(5, 8, 50);
-                spotLight.target = this.laptopGroup;
-                this.scene.add(spotLight);
-
-                // Fill light from the other side
-                const fillLight = new THREE.SpotLight(0xa855f7, 2, 30, Math.PI / 4, 0.5, 1);
-                fillLight.position.set(-5, -3, 50);
-                fillLight.target = this.laptopGroup;
-                this.scene.add(fillLight);
-
-                // Rim light from behind
-                const rimLight = new THREE.PointLight(0xff006e, 1.5, 25);
-                rimLight.position.set(0, 3, 39);
-                this.scene.add(rimLight);
-
-                this.loadingProgress = 1;
-                console.log('✅ Laptop model loaded successfully');
-            },
-            (progress) => {
-                if (progress.total > 0) {
-                    this.loadingProgress = progress.loaded / progress.total;
-                }
-            },
-            (error) => {
-                console.warn('⚠️ Could not load laptop model:', error);
-                this.loadingProgress = 1; // Don't block loading
-            }
-        );
     }
 
     createParticles() {
@@ -346,8 +201,6 @@ export class Scene3D {
 
         const elapsed = this.clock.getElapsedTime();
 
-        // Note: Laptop open/close animation is driven by GSAP via lid rotation
-
         // Rotate particles
         if (this.particles) {
             this.particles.rotation.y = elapsed * 0.012;
@@ -356,19 +209,6 @@ export class Scene3D {
 
         if (this.dust) {
             this.dust.rotation.y = -elapsed * 0.006;
-        }
-
-        // Laptop auto-rotate + float when enabled
-        if (this.laptopGroup && this.autoRotateEnabled) {
-            // Smooth Y-axis auto-rotation
-            this.laptopGroup.rotation.y = this.autoRotateBaseY + elapsed * this.autoRotateSpeed;
-
-            // Gentle floating bob on Y axis
-            this.laptopGroup.position.y = -1 + Math.sin(elapsed * 0.6) * 0.15;
-
-            // Subtle breathing tilt on X and Z
-            this.laptopGroup.rotation.x = 0.2 + Math.sin(elapsed * 0.4) * 0.04;
-            this.laptopGroup.rotation.z = Math.sin(elapsed * 0.3) * 0.02;
         }
 
         // Rotate section objects
@@ -393,19 +233,7 @@ export class Scene3D {
         return this.sectionObjects;
     }
 
-    getLaptopGroup() {
-        return this.laptopGroup;
-    }
-
     getLoadingProgress() {
         return this.loadingProgress;
-    }
-
-    getLidPart() {
-        return this.lidPart;
-    }
-
-    getLidOriginalRotation() {
-        return this.lidOriginalRotation;
     }
 }
